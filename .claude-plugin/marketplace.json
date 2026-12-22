@@ -1,0 +1,11 @@
+{
+  "name": "honyaku-pane",
+  "owner": { "name": "muchas1975" },
+  "plugins": [
+    {
+      "name": "honyaku-pane",
+      "source": "./",
+      "description": "Claude Codeの会話欄に出た英語の返事のすぐ右に、日本語訳を並べて出す"
+    }
+  ]
+}
