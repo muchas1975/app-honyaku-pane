@@ -1,10 +1,8 @@
-import { atom, read, update } from 'claude-code'
-import type { EngineInterface, Register } from 'claude-code'
+import type { ApiContentBlock, EngineInterface, Register } from 'claude-code'
 
-import type { Translation } from '../types'
+import type { Narration, Translation } from '../types'
 
 const MODEL = 'sonnet'
-const KEEP = 300
 // A reply still being written is drawn again and again: wait for it to settle.
 const SETTLE_MS = 700
 
@@ -22,15 +20,14 @@ Rules:
 
 Output only the translation.`
 
-const translations = atom(
-  { plugin: 'honyaku-pane', key: 'translations' } as const,
-  [],
-  { shape: 'translations-1' },
-)
+// One value for each drawn row: rows translated at the same time never wait on
+// each other, and a new translation draws its own row again and no other.
+const translation = { plugin: 'honyaku-pane', key: 'translation' } as const
+const narration = { plugin: 'honyaku-pane', key: 'narration' } as const
 
-// The text each drawn row holds now, and the texts asked for by this copy.
+// The text each row drew last, and the text this copy last asked for there.
 const drawn = new Map<string, string>()
-const asked = new Set<string>()
+const asked = new Map<string, string>()
 
 /** Mostly Latin prose once code, links and paths are set aside. */
 export function isEnglish(text: string): boolean {
@@ -62,17 +59,22 @@ async function ask($: EngineInterface, source: string): Promise<string | undefin
   return undefined
 }
 
-async function put($: EngineInterface, one: Translation) {
-  await update($, translations, list =>
-    [...list.filter(other => other.source !== one.source), one].slice(-KEEP),
-  )
-}
-
-async function translate($: EngineInterface, source: string) {
-  asked.add(source)
-  await put($, { source, status: 'waiting', text: '' })
-  const text = await ask($, source).catch(() => undefined)
-  await put($, { source, status: text ? 'done' : 'failed', text: text ?? '' })
+async function translate($: EngineInterface, row: string, source: string) {
+  asked.set(row, source)
+  try {
+    await $.state.set({ ...translation, id: row }, { source, status: 'waiting', text: '' })
+    const text = await ask($, source).catch(() => undefined)
+    // The row holds a later text by now, and that one is being translated.
+    if (asked.get(row) !== source) return
+    await $.state.set({ ...translation, id: row }, {
+      source,
+      status: text ? 'done' : 'failed',
+      text: text ?? '',
+    })
+  } catch {
+    // Nothing was kept: the next drawing of the row asks again.
+    if (asked.get(row) === source) asked.delete(row)
+  }
 }
 
 /** The translation of a drawn text, asked for when there is none yet. */
@@ -83,20 +85,103 @@ async function translationOf(
 ): Promise<Translation | undefined> {
   const source = text.trim()
   if (!isEnglish(source)) return undefined
-  const found = (await read($, translations)).find(one => one.source === source)
+  const { value } = await $.state.get({ ...translation, id: row })
+  const found = value?.source === source ? value : undefined
   // One left waiting by an earlier copy of this module is asked for again.
-  if ((!found || found.status === 'waiting') && !asked.has(source)) {
+  if ((!found || found.status === 'waiting') && asked.get(row) !== source) {
     drawn.set(row, source)
     $.clock.after(SETTLE_MS, () => {
-      if (drawn.get(row) !== source || asked.has(source)) return
-      return translate($, source)
+      if (drawn.get(row) !== source || asked.get(row) === source) return
+      return translate($, row, source)
     })
   }
 
   return found
 }
 
+// The engine has it; TypeScript's own library does not declare it yet.
+const Base64 = Uint8Array as unknown as { fromBase64: (text: string) => Uint8Array }
+
+/**
+ * Whether a block is a paragraph the model wrote between two tool calls, which
+ * arrives as thinking whose signature says `narration`. The desktop app shows
+ * it like a reply, but draws it without asking any mod.
+ */
+export function isNarration(block: ApiContentBlock): boolean {
+  if (block.type !== 'thinking' || typeof block.thinking !== 'string') return false
+  if (block.thinking.trim() === '' || typeof block.signature !== 'string') return false
+  try {
+    const start = block.signature.slice(0, 120)
+    const bytes = Base64.fromBase64(start.slice(0, start.length - (start.length % 4)))
+
+    return String.fromCharCode(...bytes).includes('narration')
+  } catch {
+    return false
+  }
+}
+
+// The paragraph that the calls now arriving stand under, by conversation.
+const above = new Map<string, Narration>()
+
+/** Files each narration under the calls that follow it. */
+async function follow($: EngineInterface, thread: string, blocks: ApiContentBlock[]) {
+  for (const block of blocks) {
+    if (isNarration(block)) {
+      above.set(thread, { text: String(block.thinking), calls: [] })
+    } else if (block.type === 'text') {
+      above.delete(thread)
+    } else if (block.type === 'tool_use') {
+      const held = above.get(thread)
+      if (held === undefined) continue
+      const next = { text: held.text, calls: [...held.calls, String(block.id)] }
+      above.set(thread, next)
+      await $.state.set({ ...narration, id: String(block.id) }, next)
+    }
+  }
+}
+
+// Calls drawn so far. Some calls have no row, so a narration is shown at the
+// first of its calls that does.
+const seen = new Set<string>()
+
+/** The narrations that stand right above a tool row, as far as translated. */
+async function narrationsOf(
+  $: EngineInterface,
+  calls: string[],
+): Promise<{ row: string; found: Translation }[]> {
+  calls.forEach(id => seen.add(id))
+  const shown: { row: string; found: Translation }[] = []
+  for (const id of calls) {
+    const { value } = await $.state.get({ ...narration, id })
+    if (value?.calls.find(one => seen.has(one)) !== id) continue
+    const row = `narration:${value.calls[0]}`
+    const found = await translationOf($, row, value.text)
+    if (found !== undefined) shown.push({ row, found })
+  }
+
+  return shown
+}
+
 export const register: Register = on => {
+  on('session.start', async ($, e, next) => {
+    const result = await next(e)
+    // What was said before this copy of the module loaded.
+    const messages = await $.session.messages({ as: 'api' })
+    for (const message of messages) {
+      above.delete('main')
+      if (message.role === 'assistant') await follow($, 'main', message.content)
+    }
+
+    return result
+  })
+
+  on('session.append', { door: 'response' }, async ($, e, next) => {
+    const result = await next(e)
+    await follow($, e.agentId ?? 'main', e.message.content)
+
+    return result
+  })
+
   on('ui.render', { component: 'AssistantMessage' }, async ($, e, next) => {
     const { Box, Button, Markdown, Text } = $.ui.resolve(e)
     const found = await translationOf($, e.requestId, e.props.text)
@@ -125,25 +210,44 @@ export const register: Register = on => {
           <Button
             key="retry"
             label="翻訳できませんでした。もう一度翻訳する"
-            onPress={() => translate($, found.source)}
+            onPress={() => translate($, e.requestId, found.source)}
           />
         )}
       </Box>
     )
   })
 
-  on('ui.render', { component: 'ToolUse' }, async ($, e, next) => {
-    const { Box, Text } = $.ui.resolve(e)
-    const input = e.props.input as { description?: unknown } | undefined
+  on('ui.render', { component: ['ToolUse', 'ToolGroup'] }, async ($, e, next) => {
+    const { Box, Button, Markdown, Text } = $.ui.resolve(e)
+    const isGroup = e.component === 'ToolGroup'
+    const calls = isGroup
+      ? e.props.calls.flatMap(call => call.tool_use_id ?? [])
+      : [e.props.tool_use_id]
+    // Elsewhere a narration is an AssistantMessage, translated above.
+    const narrations = e.surface === 'desktop' ? await narrationsOf($, calls) : []
+    const input = isGroup ? undefined : (e.props.input as { description?: unknown } | undefined)
     const label = typeof input?.description === 'string' ? input.description : ''
     const found = await translationOf($, e.requestId, label)
     const row = await next(e)
-    if (found?.status !== 'done') return row
+    if (narrations.length === 0 && found?.status !== 'done') return row
 
     return (
       <Box flexDirection="column">
+        {narrations.map(one =>
+          one.found.status === 'done' ? (
+            <Markdown text={one.found.text} />
+          ) : one.found.status === 'waiting' ? (
+            <Text dimColor>翻訳中…</Text>
+          ) : (
+            <Button
+              key={one.row}
+              label="翻訳できませんでした。もう一度翻訳する"
+              onPress={() => translate($, one.row, one.found.source)}
+            />
+          ),
+        )}
         {row}
-        <Text dimColor>{found.text}</Text>
+        {found?.status === 'done' && <Text dimColor>{found.text}</Text>}
       </Box>
     )
   })
