@@ -1,7 +1,7 @@
 import type { EngineInterface, On } from 'claude-code'
 
 import type { Language, Speech, SpeechSettings } from '../types'
-import { isJapaneseOnly, showJapaneseOnly } from './display'
+import { isJapaneseOnly, isOff, showJapaneseOnly, turnOff } from './display'
 
 // Hiro, Sakura and O-Ren are neural voices that not every Mac has. They say
 // English in katakana, so English has voices of its own.
@@ -195,6 +195,18 @@ export function registerSpeech(on: On) {
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     if (e.surface !== 'desktop' || e.props.hasSurvey) return next(e)
     const { Box, Button, Select, Text } = $.ui.resolve(e)
+    const isStopped = await isOff($)
+    const power = (
+      <Button
+        key="mod"
+        label={`翻訳mod: ${isStopped ? 'オフ' : 'オン'}`}
+        onPress={() => {
+          stop()
+          return turnOff($, !isStopped)
+        }}
+      />
+    )
+    if (isStopped) return power
     const { value = SILENT } = await $.state.get(speech)
     const { settings, isSpeaking, notice } = value
     const { isOn, scope, language, voices } = settings
@@ -202,13 +214,14 @@ export function registerSpeech(on: On) {
 
     return (
       <Box flexDirection="row" flexWrap="wrap" gap={1} alignItems="center">
+        {power}
         <Button
           key="display"
           label={`表示: ${isOnly ? '日本語のみ' : '英語と日本語'}`}
           onPress={() => showJapaneseOnly($, !isOnly)}
         />
         <Button
-          key="power"
+          key="speech"
           label={`読み上げ: ${isOn ? 'あり' : 'なし'}`}
           onPress={() => choose($, { isOn: !isOn })}
         />

@@ -39,6 +39,7 @@ declare module 'claude-code' {
       narration: StateFamily<Narration>
       speech: Speech
       isJapaneseOnly: boolean
+      isOff: boolean
     }
   }
 }

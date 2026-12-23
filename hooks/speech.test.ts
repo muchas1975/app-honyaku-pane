@@ -14,12 +14,12 @@ const menu = {
 } as never
 
 /** A conversation whose words the test reads back, as `voice: words`. */
-async function converse($: any, on: any, settings?: unknown) {
+async function converse($: any, on: any, settings?: unknown, asked: string[] = []) {
   const clock = mock.clock(on)
   const spoken: string[] = []
   const world = { spoken, clock, isTranslating: true, voiceMs: 0, isCalling: false }
   mock.store(on, { speech: { isOn: true, ...(settings as object | undefined) } })
-  on('model.complete', (_: unknown, e: any) => ({
+  on('model.complete', (_: unknown, e: any) => (asked.push(String(e.prompt)), {
     value: world.isTranslating
       ? { isAnswered: true, text: `訳:${/<source>\n([\s\S]*)\n<\/source>/.exec(String(e.prompt))?.[1]}`, usage }
       : { isAnswered: false, reason: 'error', usage },
@@ -113,7 +113,7 @@ test('the menu keeps each choice', async ($, on) => {
   await say(0)
   await ui.press({ key: 'language' })
   await say(1)
-  await ui.press({ key: 'power' })
+  await ui.press({ key: 'speech' })
   await say(0)
   await ui.unmount()
 
@@ -210,6 +210,29 @@ test('the English gives way to its translation, and comes back', async ($, on) =
   expect(await lost.find({ type: 'Text', text: /翻訳中/ })).toBeUndefined()
   expect((await lost.find({ key: 'retry' })) !== undefined).toBe(true)
   await lost.unmount()
+  await ui.unmount()
+})
+
+test('the switch stops the whole mod, and what came meanwhile is not said later', async ($, on) => {
+  const asked: string[] = []
+  const { spoken, say, clock } = await converse($, on, { scope: 'all' }, asked)
+  const ui = await $.ui.mount(menu)
+  await ui.press({ key: 'mod' })
+  expect(await ui.find({ key: 'display' })).toBeUndefined()
+  expect(await ui.find({ key: 'speech' })).toBeUndefined()
+  await say(0)
+  expect(asked).toEqual([])
+  expect(spoken).toEqual([])
+
+  await ui.press({ key: 'mod' })
+  const row = await $.ui.mount({ ...at, component: 'AssistantMessage', requestId: 'row0', props: { text: PROGRESS, isFirstOfReply: true } } as never)
+  await clock.advance(1000)
+  expect((await row.find({ type: 'Markdown', text: /^訳:/ })) !== undefined).toBe(true)
+  await row.unmount()
+  expect(spoken).toEqual([])
+  await say(1)
+  expect(spoken).toEqual([`Hiro: 訳:${REPORT}`])
+  expect(asked.length).toBe(2)
   await ui.unmount()
 })
 

@@ -1,7 +1,7 @@
 import type { ApiContentBlock, EngineInterface, Register } from 'claude-code'
 
 import type { Narration, Translation } from '../types'
-import { followDisplay, isJapaneseOnly } from './display'
+import { followDisplay, isJapaneseOnly, isOff } from './display'
 import { hear, registerSpeech, startSpeech } from './speech'
 
 // What Claude says on the way to an answer is translated by the light model,
@@ -116,6 +116,9 @@ const held = new Set<string>()
 async function start($: EngineInterface, row: string, model?: Model) {
   const source = drawn.get(row)
   if (source === undefined || asked.get(row) === source) return
+  if (await isOff($)) return
+  // Another call for the row may have come first during the wait.
+  if (drawn.get(row) !== source || asked.get(row) === source) return
   const chosen = model ?? modelFor(source)
   if (chosen === undefined) {
     held.add(row)
@@ -265,7 +268,9 @@ export const register: Register = on => {
     await follow($, e.agentId ?? 'main', e.message.content)
     await followDisplay($).catch(() => undefined)
     // What a subagent writes is its own talk, not said to the person.
-    for (const block of e.agentId === undefined ? e.message.content : []) {
+    // Nor is what came while the mod was off, once it is on again.
+    const isSilent = e.agentId !== undefined || (await isOff($))
+    for (const block of isSilent ? [] : e.message.content) {
       const source = englishOf(block)
       if (source !== '') await hear($, source, { isLive: true })
     }
@@ -297,6 +302,7 @@ export const register: Register = on => {
   })
 
   on('ui.render', { component: 'AssistantMessage' }, async ($, e, next) => {
+    if (await isOff($)) return next(e)
     const { Box, Button, Markdown, Text } = $.ui.resolve(e)
     const model = e.props.isSummary ? PROGRESS_MODEL : undefined
     const found = await translationOf($, e.requestId, e.props.text, e.surface !== 'mobile', model)
@@ -342,6 +348,7 @@ export const register: Register = on => {
   })
 
   on('ui.render', { component: ['ToolUse', 'ToolGroup'] }, async ($, e, next) => {
+    if (await isOff($)) return next(e)
     const { Box, Button, Markdown, Text } = $.ui.resolve(e)
     const isGroup = e.component === 'ToolGroup'
     const calls = isGroup

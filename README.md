@@ -15,11 +15,14 @@ Claude Codeが会話欄に書いた英語の返事のすぐ右に、日本語訳
 
 | メニュー | 選べるもの | 初めの設定 |
 |---|---|---|
+| 翻訳mod | オン、オフ | オン |
 | 表示 | 英語と日本語、日本語のみ | 英語と日本語 |
 | 読み上げ | あり、なし | なし |
 | 対象 | 全部、まとめだけ | まとめだけ |
 | 言語 | 日本語（訳を読む）、英語（原文を読む） | 日本語 |
 | 声 | 日本語は Hiro・Sakura・O-Ren・Kyoko、英語は Samantha（米国）・Daniel（英国） | 日本語は Hiro、英語は Samantha |
+
+「翻訳mod」をオフにすると、翻訳も読み上げもせず、英語だけになります。その間、このmodはClaudeの使用量を使いません。メニューには「翻訳mod」だけが残り、押せばオンに戻ります。
 
 「対象」「言語」「声」は、読み上げを「あり」にすると出ます。読み上げている間は「止める」も出ます。
 
@@ -66,7 +69,7 @@ claude plugin uninstall honyaku-pane@honyaku-pane
 
 - [hooks/register.tsx](hooks/register.tsx): 翻訳と表示。翻訳の指示文は、その中の `SYSTEM` にあります。
 - [hooks/speech.tsx](hooks/speech.tsx): 読み上げとメニュー
-- [hooks/display.ts](hooks/display.ts): 「日本語のみ」の設定
+- [hooks/display.ts](hooks/display.ts): 「日本語のみ」と、オン・オフの設定
 - [voice/speak.js](voice/speak.js): macOSの音声合成で読むスクリプト
 
 直したあとの検査は、このフォルダで次の2つを実行します。
