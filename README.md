@@ -1,5 +1,25 @@
 # honyaku-pane
 
+英語で届くAIの返事を、いつもの会話欄で日本語で読むためのプラグインです。
+
+| 使っているアプリ | できること | 入れ方 |
+|---|---|---|
+| Codex（Mac） | Appleの翻訳で日本語を表示。Optionキーを押している間だけ英語に戻せます。 | [Codexに貼る導入用プロンプト](codex/README.md#codexに頼んで入れる) |
+| Claude Code | 英語と日本語の横並び、日本語のみ、読み上げに対応しています。 | [Claude Code版の入れ方](#入れ方) |
+
+## Honyaku Pane for Codex
+
+[Mac版の詳しい使い方](codex/README.md) · [For Codex on macOS](codex/README.md#english)
+
+Mac版Codexで次の2コマンドを実行できる環境なら、ターミナルからも入れられます。初回はSwiftのビルド環境、フックの確認とアクセシビリティの許可、英日翻訳の言語データが必要です。
+
+```sh
+codex plugin marketplace add muchas1975/app-honyaku-pane --ref codex-v1.0.0
+codex plugin add honyaku-pane@honyaku-pane
+```
+
+## Honyaku Pane for Claude Code
+
 Claude Codeが会話欄に書いた英語の返事のすぐ右に、日本語訳を並べて出すmod（プラグイン）です。訳を声で読み上げることも、英語を消して日本語だけにすることもできます。
 
 *A Claude Code mod that shows a Japanese translation right beside each English reply, and can read it aloud.*

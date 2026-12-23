@@ -1,0 +1,15 @@
+{
+  "name": "honyaku-pane",
+  "version": "1.0.0",
+  "description": "Mac版Codexの英語の回答をAppleの翻訳で日本語表示。Optionキーで原文を確認できます。",
+  "author": { "name": "muchas1975" },
+  "homepage": "https://github.com/muchas1975/app-honyaku-pane/tree/main/codex",
+  "hooks": "./hooks/hooks.json",
+  "interface": {
+    "displayName": "Honyaku Pane for Codex",
+    "shortDescription": "Macの中で英語の回答を日本語に翻訳",
+    "longDescription": "Mac版Codexの英語の途中報告と回答に日本語訳を重ねます。Macの翻訳機能、アクセシビリティの許可、初回ビルド用のSwiftが必要です。",
+    "developerName": "muchas1975",
+    "category": "Productivity"
+  }
+}
