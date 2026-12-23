@@ -26,7 +26,8 @@ const DEFAULTS: SpeechSettings = {
   language: 'ja',
   voices: { ja: 'hiro', en: 'samantha' },
 }
-const SILENT: Speech = { settings: DEFAULTS, isSpeaking: false, problem: '' }
+const SILENT: Speech = { settings: DEFAULTS, isSpeaking: false, notice: '' }
+const MICROPHONE = 'マイクが使われている間は読み上げません'
 
 const speech = { plugin: 'honyaku-pane', key: 'speech' } as const
 
@@ -45,7 +46,7 @@ async function settingsOf($: EngineInterface): Promise<SpeechSettings> {
 async function choose($: EngineInterface, change: Partial<SpeechSettings>) {
   const settings = { ...(await settingsOf($)), ...change }
   await $.store.set('speech', settings)
-  await show($, { settings, problem: '' })
+  await show($, { settings, notice: '' })
   if (!settings.isOn) stop()
 }
 
@@ -86,7 +87,16 @@ function stop() {
   silence?.()
 }
 
+/** A call or a dictation would hear the voice and take it for the person's. */
+async function isMicrophoneOn($: EngineInterface): Promise<boolean> {
+  const listed = await $.process.run(['/usr/bin/pmset', '-g', 'assertions']).catch(() => undefined)
+
+  return /Resources:.*\baudio-in\b/.test(listed?.stdout ?? '')
+}
+
+/** Says the words, and answers what the person should know if it could not. */
 async function speak($: EngineInterface, text: string, language: Language): Promise<string> {
+  if (await isMicrophoneOn($)) return MICROPHONE
   const { voices } = await settingsOf($)
   const script = `${$.plugin.root}/voice/speak.js`
   const { id } = VOICES[language].find(one => one.value === voices[language]) ?? VOICES[language][0]!
@@ -99,12 +109,20 @@ async function speak($: EngineInterface, text: string, language: Language): Prom
   })
   const pieces = child[Symbol.asyncIterator]()
   let complaint = ''
+  let coming = pieces.next()
   try {
     for (;;) {
-      const piece = await Promise.race([pieces.next(), silenced])
+      const piece = await Promise.race([coming, silenced, $.clock.sleep(2000).then(() => 'tick' as const)])
       if (piece === undefined) return ''
-      if (piece.done) return piece.value.code === 0 ? '' : complaint || '読み上げが途中で終わりました'
+      if (piece === 'tick') {
+        if (await isMicrophoneOn($)) return MICROPHONE
+        continue
+      }
+      if (piece.done) {
+        return piece.value.code === 0 ? '' : `読み上げできませんでした: ${complaint || '途中で終わりました'}`
+      }
       if (piece.value.stream === 'stderr') complaint += piece.value.text
+      coming = pieces.next()
     }
   } finally {
     silence = undefined
@@ -117,10 +135,14 @@ async function drain($: EngineInterface) {
   if (isDraining) return
   isDraining = true
   try {
-    await show($, { isSpeaking: true, problem: '' })
+    await show($, { isSpeaking: true, notice: '' })
     for (let next = queue.shift(); next !== undefined; next = queue.shift()) {
-      const problem = await speak($, next.text, next.language).catch(error => String(error))
-      if (problem) await show($, { problem })
+      const notice = await speak($, next.text, next.language).catch(
+        error => `読み上げできませんでした: ${String(error)}`,
+      )
+      if (notice) await show($, { notice })
+      // What was written during a call is not all said at once after it.
+      if (notice === MICROPHONE) queue.length = 0
     }
   } finally {
     isDraining = false
@@ -162,7 +184,7 @@ export async function hear($: EngineInterface, source: string, news: Omit<Line, 
 }
 
 export async function startSpeech($: EngineInterface) {
-  await show($, { settings: await settingsOf($), isSpeaking: false, problem: '' })
+  await show($, { settings: await settingsOf($), isSpeaking: false, notice: '' })
 }
 
 /**
@@ -174,7 +196,7 @@ export function registerSpeech(on: On) {
     if (e.surface !== 'desktop' || e.props.hasSurvey) return next(e)
     const { Box, Button, Select, Text } = $.ui.resolve(e)
     const { value = SILENT } = await $.state.get(speech)
-    const { settings, isSpeaking, problem } = value
+    const { settings, isSpeaking, notice } = value
     const { isOn, scope, language, voices } = settings
     const isOnly = await isJapaneseOnly($)
 
@@ -214,7 +236,7 @@ export function registerSpeech(on: On) {
           />
         )}
         {isSpeaking && <Button key="stop" label="止める" variant="primary" onPress={stop} />}
-        {problem !== '' && <Text color="error">読み上げできませんでした: {problem}</Text>}
+        {isOn && notice !== '' && <Text dimColor>{notice}</Text>}
       </Box>
     )
   })

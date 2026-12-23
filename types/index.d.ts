@@ -23,7 +23,12 @@ export type SpeechSettings = {
   voices: Record<Language, string>
 }
 
-export type Speech = { settings: SpeechSettings; isSpeaking: boolean; problem: string }
+export type Speech = {
+  settings: SpeechSettings
+  isSpeaking: boolean
+  /** Why the last words were not said, or not to the end. */
+  notice: string
+}
 
 declare module 'claude-code' {
   interface PluginState {

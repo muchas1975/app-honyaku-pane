@@ -17,12 +17,21 @@ const menu = {
 async function converse($: any, on: any, settings?: unknown) {
   const clock = mock.clock(on)
   const spoken: string[] = []
-  const world = { spoken, clock, isTranslating: true, voiceMs: 0 }
+  const world = { spoken, clock, isTranslating: true, voiceMs: 0, isCalling: false }
   mock.store(on, { speech: { isOn: true, ...(settings as object | undefined) } })
   on('model.complete', (_: unknown, e: any) => ({
     value: world.isTranslating
       ? { isAnswered: true, text: `訳:${/<source>\n([\s\S]*)\n<\/source>/.exec(String(e.prompt))?.[1]}`, usage }
       : { isAnswered: false, reason: 'error', usage },
+  }))
+  on('process.run', () => ({
+    value: {
+      exitCode: 0,
+      stdout: world.isCalling
+        ? '  pid 532(coreaudiod): named: "x"\n\tResources: audio-in BuiltInMicrophoneDevice \n'
+        : '  pid 532(coreaudiod): named: "x"\n\tResources: audio-out BuiltInSpeakerDevice \n',
+      stderr: '',
+    },
   }))
   on('process.spawn', async function* (_: unknown, e: any) {
     spoken.push(`${/(Hiro|Sakura|Samantha|Daniel)/.exec(e.argv.join(' '))?.[1]}: ${e.input}`)
@@ -121,6 +130,34 @@ test('the voice is let go at a press', async ($, on) => {
   await ui.press({ key: 'stop' })
   expect(await ui.find({ key: 'stop' })).toBeUndefined()
   // The stand-in sleeps on until its time is up; the real one is ended.
+  await world.clock.advance(600_000)
+  await ui.unmount()
+})
+
+test('a call is never spoken into, and what it missed is not said after it', async ($, on) => {
+  const { spoken, say, world } = await converse($, on, { scope: 'all' })
+  const ui = await $.ui.mount(menu)
+  world.isCalling = true
+  await say(0)
+  expect(spoken).toEqual([])
+  expect((await ui.find({ type: 'Text', text: /マイクが使われている間/ })) !== undefined).toBe(true)
+  world.isCalling = false
+  await say(1)
+  expect(spoken).toEqual([`Hiro: 訳:${REPORT}`])
+  expect(await ui.find({ type: 'Text', text: /マイクが使われている間/ })).toBeUndefined()
+  await ui.unmount()
+})
+
+test('a call that begins cuts the voice off', async ($, on) => {
+  const { spoken, say, world } = await converse($, on, { scope: 'all' })
+  const ui = await $.ui.mount(menu)
+  world.voiceMs = 600_000
+  await say(0)
+  expect(spoken).toEqual([`Hiro: 訳:${PROGRESS}`])
+  expect((await ui.find({ key: 'stop' })) !== undefined).toBe(true)
+  world.isCalling = true
+  await world.clock.advance(2500)
+  expect(await ui.find({ key: 'stop' })).toBeUndefined()
   await world.clock.advance(600_000)
   await ui.unmount()
 })
