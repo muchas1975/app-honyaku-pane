@@ -1,7 +1,14 @@
 import type { EngineInterface, On } from 'claude-code'
 
 import type { Language, Speech, SpeechSettings } from '../types'
-import { isJapaneseOnly, isOff, showJapaneseOnly, turnOff } from './display'
+import {
+  isJapaneseOnly,
+  isOff,
+  isReportOnly,
+  showJapaneseOnly,
+  translateReportsOnly,
+  turnOff,
+} from './display'
 
 // Hiro, Sakura and O-Ren are neural voices that not every Mac has. They say
 // English in katakana, so English has voices of its own.
@@ -211,10 +218,16 @@ export function registerSpeech(on: On) {
     const { settings, isSpeaking, notice } = value
     const { isOn, scope, language, voices } = settings
     const isOnly = await isJapaneseOnly($)
+    const isPicky = await isReportOnly($)
 
     return (
       <Box flexDirection="row" flexWrap="wrap" gap={1} alignItems="center">
         {power}
+        <Button
+          key="target"
+          label={`翻訳対象: ${isPicky ? 'まとめだけ' : '全部'}`}
+          onPress={() => translateReportsOnly($, !isPicky)}
+        />
         <Button
           key="display"
           label={`表示: ${isOnly ? '日本語のみ' : '英語と日本語'}`}
@@ -225,10 +238,11 @@ export function registerSpeech(on: On) {
           label={`読み上げ: ${isOn ? 'あり' : 'なし'}`}
           onPress={() => choose($, { isOn: !isOn })}
         />
-        {isOn && (
+        {/* With only the reports translated, there is nothing else to say in Japanese. */}
+        {isOn && !(isPicky && language === 'ja') && (
           <Button
             key="scope"
-            label={`対象: ${scope === 'all' ? '全部' : 'まとめだけ'}`}
+            label={`読み上げ対象: ${scope === 'all' ? '全部' : 'まとめだけ'}`}
             onPress={() => choose($, { scope: scope === 'all' ? 'report' : 'all' })}
           />
         )}

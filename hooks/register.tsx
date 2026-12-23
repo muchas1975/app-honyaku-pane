@@ -1,7 +1,7 @@
 import type { ApiContentBlock, EngineInterface, Register } from 'claude-code'
 
 import type { Narration, Translation } from '../types'
-import { followDisplay, isJapaneseOnly, isOff } from './display'
+import { followDisplay, isJapaneseOnly, isOff, isReportOnly } from './display'
 import { pairsOf } from './pairs'
 import { hear, registerSpeech, startSpeech } from './speech'
 
@@ -118,6 +118,7 @@ async function start($: EngineInterface, row: string, model?: Model) {
   const source = drawn.get(row)
   if (source === undefined || asked.get(row) === source) return
   if (await isOff($)) return
+  const isPicky = await isReportOnly($)
   // Another call for the row may have come first during the wait.
   if (drawn.get(row) !== source || asked.get(row) === source) return
   const chosen = model ?? modelFor(source)
@@ -126,7 +127,9 @@ async function start($: EngineInterface, row: string, model?: Model) {
     return
   }
   held.delete(row)
-  await translate($, row, source, chosen)
+  // Left in English, it can still be said in English.
+  if (isPicky && chosen === PROGRESS_MODEL) await hear($, source, { isReport: false })
+  else await translate($, row, source, chosen)
 }
 
 /** Takes up the held rows again, once they have drawn the end of their text. */
@@ -307,6 +310,9 @@ export const register: Register = on => {
     const { Box, Button, Markdown, Text } = $.ui.resolve(e)
     const model = e.props.isSummary ? PROGRESS_MODEL : undefined
     const found = await translationOf($, e.requestId, e.props.text, e.surface !== 'mobile', model)
+    // Drawn as the app's own until it is known to be the report.
+    const kind = model ?? modelFor(e.props.text.trim())
+    if ((await isReportOnly($)) && kind !== REPORT_MODEL) return next(e)
     const isOnly = await isJapaneseOnly($)
     if (isOnly && found?.status === 'done') return <Markdown text={found.text} />
     // A failed one falls through: its English is all there is to read.
@@ -371,6 +377,7 @@ export const register: Register = on => {
     const input = isGroup ? undefined : (e.props.input as { description?: unknown } | undefined)
     const label = typeof input?.description === 'string' ? input.description : ''
     const found = await translationOf($, e.requestId, label, e.surface !== 'mobile', PROGRESS_MODEL)
+    if (await isReportOnly($)) return next(e)
     // In place of the English label, where the row has one of its own.
     const isReplaced = !isGroup && found?.status === 'done' && (await isJapaneseOnly($))
     const row = await next(

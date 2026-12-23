@@ -40,6 +40,7 @@ declare module 'claude-code' {
       speech: Speech
       isJapaneseOnly: boolean
       isOff: boolean
+      isReportOnly: boolean
     }
   }
 }

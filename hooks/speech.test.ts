@@ -236,6 +236,44 @@ test('the switch stops the whole mod, and what came meanwhile is not said later'
   await ui.unmount()
 })
 
+test('only the report is translated when the person asks for that', async ($, on) => {
+  const asked: string[] = []
+  const { spoken, say, clock } = await converse($, on, { scope: 'all' }, asked)
+  const ui = await $.ui.mount(menu)
+  await ui.press({ key: 'target' })
+  // Japanese words come from a translation, so there is no other scope to pick.
+  expect(await ui.find({ key: 'scope' })).toBeUndefined()
+  await say(0)
+  const tool = { ...at, component: 'ToolUse', requestId: 't', props: { tool_use_id: 't', tool: 'Bash', input: { command: 'ls', description: 'List the files here' } } } as never
+  const call = await $.ui.mount(tool)
+  await clock.advance(1000)
+  await call.unmount()
+  expect(asked).toEqual([])
+  await say(1)
+  expect(asked.length).toBe(1)
+  expect(spoken).toEqual([`Hiro: 訳:${REPORT}`])
+
+  // What was passed over is translated once everything is wanted again.
+  await ui.press({ key: 'target' })
+  const row = await $.ui.mount({ ...at, component: 'AssistantMessage', requestId: 'row0', props: { text: PROGRESS, isFirstOfReply: true } } as never)
+  await clock.advance(1000)
+  expect((await row.find({ type: 'Markdown', text: /^訳:/ })) !== undefined).toBe(true)
+  await row.unmount()
+  await ui.unmount()
+})
+
+test('English on the way is said even where it is not translated', async ($, on) => {
+  const asked: string[] = []
+  const { spoken, say } = await converse($, on, { scope: 'all', language: 'en' }, asked)
+  const ui = await $.ui.mount(menu)
+  await ui.press({ key: 'target' })
+  expect((await ui.find({ key: 'scope' })) !== undefined).toBe(true)
+  await say(0)
+  expect(spoken).toEqual([`Samantha: ${PROGRESS}`])
+  expect(asked).toEqual([])
+  await ui.unmount()
+})
+
 test('a tool row takes the translated label in place of the English one', async ($, on) => {
   const drawn: unknown[] = []
   on('ui.render', { component: 'ToolUse' }, ($: any, e: any) => {
