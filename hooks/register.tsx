@@ -1,6 +1,8 @@
 import type { ApiContentBlock, EngineInterface, Register } from 'claude-code'
 
 import type { Narration, Translation } from '../types'
+import { followDisplay, isJapaneseOnly } from './display'
+import { hear, registerSpeech, startSpeech } from './speech'
 
 // What Claude says on the way to an answer is translated by the light model,
 // the answer itself by the careful one.
@@ -91,6 +93,7 @@ async function translate($: EngineInterface, row: string, source: string, model:
   asked.set(row, source)
   try {
     await $.state.set({ ...translation, id: row }, { source, status: 'waiting', text: '' })
+    await hear($, source, { isReport: model === REPORT_MODEL })
     const text = await ask($, source, model).catch(() => undefined)
     // The row holds a later text by now, and that one is being translated.
     if (asked.get(row) !== source) return
@@ -99,6 +102,7 @@ async function translate($: EngineInterface, row: string, source: string, model:
       status: text ? 'done' : 'failed',
       text: text ?? '',
     })
+    if (text) await hear($, source, { japanese: text })
   } catch {
     // Nothing was kept: the next drawing of the row asks again.
     if (asked.get(row) === source) asked.delete(row)
@@ -129,12 +133,14 @@ function release($: EngineInterface) {
 
 /**
  * The translation of a drawn text, asked for when there is none yet: of the
- * model named, or for a reply of the one `modelFor` chooses.
+ * model named, or for a reply of the one `modelFor` chooses. `isHere` says
+ * that this computer draws it, and not a phone that follows the conversation.
  */
 async function translationOf(
   $: EngineInterface,
   row: string,
   text: string,
+  isHere: boolean,
   model?: Model,
 ): Promise<Translation | undefined> {
   const source = text.trim()
@@ -144,8 +150,10 @@ async function translationOf(
   // One left waiting by an earlier copy of this module is asked for again.
   if ((!found || found.status === 'waiting') && asked.get(row) !== source) {
     drawn.set(row, source)
-    $.clock.after(SETTLE_MS, () => {
-      if (drawn.get(row) === source) return start($, row, model)
+    $.clock.after(SETTLE_MS, async () => {
+      if (drawn.get(row) !== source) return
+      if (isHere) await hear($, source, { isHere })
+      await start($, row, model)
     })
   }
 
@@ -209,14 +217,25 @@ async function narrationsOf(
     const { value } = await $.state.get({ ...narration, id })
     if (value?.calls.find(one => seen.has(one)) !== id) continue
     const row = `narration:${value.calls[0]}`
-    const found = await translationOf($, row, value.text, PROGRESS_MODEL)
+    const found = await translationOf($, row, value.text, true, PROGRESS_MODEL)
     if (found !== undefined) shown.push({ row, found })
   }
 
   return shown
 }
 
+/** The English a stored block shows: a reply, a narration or a call's label. */
+function englishOf(block: ApiContentBlock): string {
+  if (isNarration(block)) return String(block.thinking).trim()
+  if (block.type === 'text') return String(block.text).trim()
+  const input = block.type === 'tool_use' ? (block.input as { description?: unknown }) : undefined
+
+  return typeof input?.description === 'string' ? input.description.trim() : ''
+}
+
 export const register: Register = on => {
+  registerSpeech(on)
+
   on('session.start', async ($, e, next) => {
     const result = await next(e)
     // What was said before this copy of the module loaded.
@@ -234,12 +253,22 @@ export const register: Register = on => {
       await follow($, 'main', content)
     }
 
+    // Translation goes on where these cannot start.
+    await followDisplay($).catch(() => undefined)
+    await startSpeech($).catch(() => undefined)
+
     return result
   })
 
   on('session.append', { door: 'response' }, async ($, e, next) => {
     const result = await next(e)
     await follow($, e.agentId ?? 'main', e.message.content)
+    await followDisplay($).catch(() => undefined)
+    // What a subagent writes is its own talk, not said to the person.
+    for (const block of e.agentId === undefined ? e.message.content : []) {
+      const source = englishOf(block)
+      if (source !== '') await hear($, source, { isLive: true })
+    }
 
     return result
   })
@@ -270,7 +299,13 @@ export const register: Register = on => {
   on('ui.render', { component: 'AssistantMessage' }, async ($, e, next) => {
     const { Box, Button, Markdown, Text } = $.ui.resolve(e)
     const model = e.props.isSummary ? PROGRESS_MODEL : undefined
-    const found = await translationOf($, e.requestId, e.props.text, model)
+    const found = await translationOf($, e.requestId, e.props.text, e.surface !== 'mobile', model)
+    const isOnly = await isJapaneseOnly($)
+    if (isOnly && found?.status === 'done') return <Markdown text={found.text} />
+    // A failed one falls through: its English is all there is to read.
+    if (isOnly && found?.status !== 'failed' && isEnglish(e.props.text.trim())) {
+      return <Text dimColor>翻訳中…</Text>
+    }
     // The app's own reply is refused inside a Box that has a width, so the
     // English is drawn again here to sit beside its translation.
     if (found?.status === 'done') {
@@ -316,9 +351,13 @@ export const register: Register = on => {
     const narrations = e.surface === 'desktop' ? await narrationsOf($, calls) : []
     const input = isGroup ? undefined : (e.props.input as { description?: unknown } | undefined)
     const label = typeof input?.description === 'string' ? input.description : ''
-    const found = await translationOf($, e.requestId, label, PROGRESS_MODEL)
-    const row = await next(e)
-    if (narrations.length === 0 && found?.status !== 'done') return row
+    const found = await translationOf($, e.requestId, label, e.surface !== 'mobile', PROGRESS_MODEL)
+    // In place of the English label, where the row has one of its own.
+    const isReplaced = !isGroup && found?.status === 'done' && (await isJapaneseOnly($))
+    const row = await next(
+      isReplaced ? { ...e, props: { ...e.props, input: { ...input, description: found.text } } } : e,
+    )
+    if (narrations.length === 0 && (isReplaced || found?.status !== 'done')) return row
 
     return (
       <Box flexDirection="column">
@@ -336,7 +375,7 @@ export const register: Register = on => {
           ),
         )}
         {row}
-        {found?.status === 'done' && <Text dimColor>{found.text}</Text>}
+        {found?.status === 'done' && !isReplaced && <Text dimColor>{found.text}</Text>}
       </Box>
     )
   })

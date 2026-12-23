@@ -5,7 +5,7 @@
     {
       "name": "honyaku-pane",
       "source": "./",
-      "description": "Claude Codeの会話欄に出た英語の返事のすぐ右に、日本語訳を並べて出す"
+      "description": "Claude Codeの会話欄に出た英語の返事のすぐ右に、日本語訳を並べて出し、声で読み上げる"
     }
   ]
 }

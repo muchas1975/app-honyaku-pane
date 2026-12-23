@@ -11,6 +11,20 @@ export type Narration = {
   calls: string[]
 }
 
+export type Language = 'ja' | 'en'
+
+/** What the person chose in the menu, kept between conversations. */
+export type SpeechSettings = {
+  isOn: boolean
+  /** Everything translated, or the final report alone. */
+  scope: 'all' | 'report'
+  /** The translation, or the English as Claude wrote it. */
+  language: Language
+  voices: Record<Language, string>
+}
+
+export type Speech = { settings: SpeechSettings; isSpeaking: boolean; problem: string }
+
 declare module 'claude-code' {
   interface PluginState {
     'honyaku-pane': {
@@ -18,6 +32,8 @@ declare module 'claude-code' {
       translation: StateFamily<Translation>
       /** By the id of a call that the paragraph stands above. */
       narration: StateFamily<Narration>
+      speech: Speech
+      isJapaneseOnly: boolean
     }
   }
 }
