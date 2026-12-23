@@ -1,6 +1,6 @@
 {
   "name": "honyaku-pane",
-  "version": "0.8.0",
+  "version": "0.8.1",
   "description": "会話欄に出た英語の返事のすぐ右に、日本語訳を並べて出し、訳を声で読み上げる",
   "types": "./types/index.d.ts"
 }

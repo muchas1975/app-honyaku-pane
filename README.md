@@ -4,7 +4,7 @@ Claude Codeが会話欄に書いた英語の返事のすぐ右に、日本語訳
 
 *A Claude Code mod that shows a Japanese translation right beside each English reply, and can read it aloud.*
 
-- 英語の返事は、左に英語、右に日本語訳の横並びになります。
+- 英語の返事は、左に英語、右に日本語訳の横並びになります。表だけは、幅を広く使えるように、英語の表のすぐ下に日本語の表を出します。
 - ツールの実行の合間に出る短い英語の文の一部は、右ではなく、その文のすぐ下に訳が出ます。デスクトップアプリが、この文をmodに描かせず、自分で表示するためです。
 - 英語で書かれたツールの説明は、その行の下に訳が出ます。複数のツールが1行にまとめて表示されている間は、中の説明は訳しません。
 - 日本語の返事には何もしません。
@@ -69,6 +69,7 @@ claude plugin uninstall honyaku-pane@honyaku-pane
 
 - [hooks/register.tsx](hooks/register.tsx): 翻訳と表示。翻訳の指示文は、その中の `SYSTEM` にあります。
 - [hooks/speech.tsx](hooks/speech.tsx): 読み上げとメニュー
+- [hooks/pairs.ts](hooks/pairs.ts): 返事を表とほかの文に分ける
 - [hooks/display.ts](hooks/display.ts): 「日本語のみ」と、オン・オフの設定
 - [voice/speak.js](voice/speak.js): macOSの音声合成で読むスクリプト
 

@@ -2,6 +2,7 @@ import type { ApiContentBlock, EngineInterface, Register } from 'claude-code'
 
 import type { Narration, Translation } from '../types'
 import { followDisplay, isJapaneseOnly, isOff } from './display'
+import { pairsOf } from './pairs'
 import { hear, registerSpeech, startSpeech } from './speech'
 
 // What Claude says on the way to an answer is translated by the light model,
@@ -316,13 +317,24 @@ export const register: Register = on => {
     // English is drawn again here to sit beside its translation.
     if (found?.status === 'done') {
       return (
-        <Box flexDirection="row" gap={2}>
-          <Box flexDirection="column" width="50%">
-            <Markdown text={e.props.text} />
-          </Box>
-          <Box flexDirection="column" width="50%">
-            <Markdown text={found.text} />
-          </Box>
+        <Box flexDirection="column" gap={1}>
+          {pairsOf(e.props.text, found.text).map(pair =>
+            pair.isWide ? (
+              <Box flexDirection="column" gap={1}>
+                <Markdown text={pair.source} />
+                <Markdown text={pair.translated} />
+              </Box>
+            ) : (
+              <Box flexDirection="row" gap={2}>
+                <Box flexDirection="column" width="50%">
+                  <Markdown text={pair.source} />
+                </Box>
+                <Box flexDirection="column" width="50%">
+                  <Markdown text={pair.translated} />
+                </Box>
+              </Box>
+            ),
+          )}
         </Box>
       )
     }
