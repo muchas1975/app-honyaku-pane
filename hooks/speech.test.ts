@@ -294,3 +294,28 @@ test('a tool row takes the translated label in place of the English one', async 
   await again.unmount()
   await ui.unmount()
 })
+
+const rightClick = { plugin: 'honyaku-pane', surface: 'desktop', component: 'ContextMenu', requestId: 'menu', props: {} } as never
+
+test('a right-click offers the switches where no menu row is drawn', async ($, on) => {
+  await converse($, on)
+  const ui = await $.ui.mount(rightClick)
+  const labelOf = async (key: string) => ((await ui.find({ key })) as any)?.props.label
+
+  expect(await labelOf('mod')).toBe('翻訳mod: オン（押すとオフ）')
+  expect(await labelOf('display')).toBe('表示: 英語と日本語（押すと日本語のみ）')
+  await ui.press({ key: 'display' })
+  expect(await labelOf('display')).toBe('表示: 日本語のみ（押すと英語と日本語）')
+  await ui.press({ key: 'target' })
+  expect(await labelOf('target')).toBe('翻訳対象: まとめだけ（押すと全部）')
+
+  // Both menus turn the same switches.
+  const row = await $.ui.mount(menu)
+  expect(((await row.find({ key: 'display' })) as any)?.props.label).toBe('表示: 日本語のみ')
+
+  await ui.press({ key: 'mod' })
+  expect(await labelOf('mod')).toBe('翻訳mod: オフ（押すとオン）')
+  expect(await ui.find({ key: 'display' })).toBeUndefined()
+  await ui.press({ key: 'mod' })
+  expect(await labelOf('display')).toBe('表示: 日本語のみ（押すと英語と日本語）')
+})

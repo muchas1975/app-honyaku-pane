@@ -194,6 +194,53 @@ export async function startSpeech($: EngineInterface) {
   await show($, { settings: await settingsOf($), isSpeaking: false, notice: '' })
 }
 
+type Switch = { key: string; name: string; now: string; next: string; flip: () => Promise<void> }
+
+/** The switches of both menus. A stopped mod has only the one that starts it. */
+async function switchesOf($: EngineInterface): Promise<Switch[]> {
+  const isStopped = await isOff($)
+  const power = {
+    key: 'mod',
+    name: '翻訳mod',
+    now: isStopped ? 'オフ' : 'オン',
+    next: isStopped ? 'オン' : 'オフ',
+    flip: () => {
+      stop()
+      return turnOff($, !isStopped)
+    },
+  }
+  if (isStopped) return [power]
+  const isPicky = await isReportOnly($)
+  const isOnly = await isJapaneseOnly($)
+  const { value = SILENT } = await $.state.get(speech)
+  const { isOn } = value.settings
+
+  return [
+    power,
+    {
+      key: 'target',
+      name: '翻訳対象',
+      now: isPicky ? 'まとめだけ' : '全部',
+      next: isPicky ? '全部' : 'まとめだけ',
+      flip: () => translateReportsOnly($, !isPicky),
+    },
+    {
+      key: 'display',
+      name: '表示',
+      now: isOnly ? '日本語のみ' : '英語と日本語',
+      next: isOnly ? '英語と日本語' : '日本語のみ',
+      flip: () => showJapaneseOnly($, !isOnly),
+    },
+    {
+      key: 'speech',
+      name: '読み上げ',
+      now: isOn ? 'あり' : 'なし',
+      next: isOn ? 'なし' : 'あり',
+      flip: () => choose($, { isOn: !isOn }),
+    },
+  ]
+}
+
 /**
  * The menu, one row above the message box. The desktop app's activity panel was
  * asked for first, and on 2026-12-23 the app gave a mod no place in it.
@@ -202,42 +249,18 @@ export function registerSpeech(on: On) {
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     if (e.surface !== 'desktop' || e.props.hasSurvey) return next(e)
     const { Box, Button, Select, Text } = $.ui.resolve(e)
-    const isStopped = await isOff($)
-    const power = (
-      <Button
-        key="mod"
-        label={`翻訳mod: ${isStopped ? 'オフ' : 'オン'}`}
-        onPress={() => {
-          stop()
-          return turnOff($, !isStopped)
-        }}
-      />
-    )
-    if (isStopped) return power
+    const switches = (await switchesOf($)).map(({ key, name, now, flip }) => (
+      <Button key={key} label={`${name}: ${now}`} onPress={flip} />
+    ))
+    if (await isOff($)) return <Box flexDirection="row">{switches}</Box>
     const { value = SILENT } = await $.state.get(speech)
     const { settings, isSpeaking, notice } = value
     const { isOn, scope, language, voices } = settings
-    const isOnly = await isJapaneseOnly($)
     const isPicky = await isReportOnly($)
 
     return (
       <Box flexDirection="row" flexWrap="wrap" gap={1} alignItems="center">
-        {power}
-        <Button
-          key="target"
-          label={`翻訳対象: ${isPicky ? 'まとめだけ' : '全部'}`}
-          onPress={() => translateReportsOnly($, !isPicky)}
-        />
-        <Button
-          key="display"
-          label={`表示: ${isOnly ? '日本語のみ' : '英語と日本語'}`}
-          onPress={() => showJapaneseOnly($, !isOnly)}
-        />
-        <Button
-          key="speech"
-          label={`読み上げ: ${isOn ? 'あり' : 'なし'}`}
-          onPress={() => choose($, { isOn: !isOn })}
-        />
+        {switches}
         {/* With only the reports translated, there is nothing else to say in Japanese. */}
         {isOn && !(isPicky && language === 'ja') && (
           <Button
@@ -264,6 +287,24 @@ export function registerSpeech(on: On) {
         )}
         {isSpeaking && <Button key="stop" label="止める" variant="primary" onPress={stop} />}
         {isOn && notice !== '' && <Text dimColor>{notice}</Text>}
+      </Box>
+    )
+  })
+
+  // The desktop app gives a thread opened beside another one, as a child thread
+  // is, no row above its message box. Its text still opens this menu.
+  on('ui.render', { component: 'ContextMenu' }, async ($, e, next) => {
+    if (e.surface !== 'desktop') return next(e)
+    const { Box, Button } = $.ui.resolve(e)
+    const switches = await switchesOf($)
+    const { value = SILENT } = await $.state.get(speech)
+
+    return (
+      <Box flexDirection="column">
+        {value.isSpeaking && <Button key="stop" label="読み上げを止める" onPress={stop} />}
+        {switches.map(one => (
+          <Button key={one.key} label={`${one.name}: ${one.now}（押すと${one.next}）`} onPress={one.flip} />
+        ))}
       </Box>
     )
   })
